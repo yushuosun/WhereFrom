@@ -8,9 +8,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.2.2")]
+[assembly: System.Reflection.AssemblyVersion("0.2.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.2.3")]
 
 internal static class Program {
   [STAThread] static int Main(string[] args) {
@@ -84,6 +84,21 @@ internal static class Program {
         FixtureAds(none,"[ZoneTransfer]\nZoneId=3\nHostUrl="+host+"\n");
         w.LoadFile(none);
         Check(w.Page.Text=="" && w.Download.Text==host, "Direct-download-only metadata is not mislabeled as a source page", lines);
+        FixtureAds(none,"[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl="+source+"\r\nHostUrl="+host+"\0");
+        w.LoadFile(none);
+        Check(w.Page.Text==source && w.Download.Text==host,"Single terminal stream NUL preserves both URLs",lines);
+        FixtureAds(none,"[ZoneTransfer]\nHostUrl=https://example.org/a\0b");
+        w.LoadFile(none);
+        Check(w.Download.Text=="","Embedded NUL is rejected",lines);
+        FixtureAds(none,"[ZoneTransfer]\nHostUrl="+host+"\0\n");
+        w.LoadFile(none);
+        Check(w.Download.Text=="","A NUL at the end of a line is not removed",lines);
+        FixtureAds(none,"[ZoneTransfer]\nHostUrl="+host+"\0\0");
+        w.LoadFile(none);
+        Check(w.Download.Text=="","Multiple terminal NULs are rejected",lines);
+        FixtureAds(none,"[ZoneTransfer]\nReferrerUrl=javascript:alert(1)\nHostUrl=file:///secret.txt\0");
+        w.LoadFile(none);
+        Check(w.Page.Text=="" && w.Download.Text=="","Terminal NUL does not bypass scheme restrictions",lines);
         FixtureAds(none,"[ZoneTransfer]\nZoneId=3\nReferrerUrl="+new String('x',33000));
         w.LoadFile(none);
         Check(w.Page.Text=="" && w.Download.Text=="" && w.Status.Text.Contains("too large"), "Oversized input is bounded and reported", lines);
@@ -134,7 +149,11 @@ internal static class Program {
       var bytes=new byte[32769]; int used=0,n;
       while(used<bytes.Length && (n=fs.Read(bytes,used,bytes.Length-used))>0) used+=n;
       if(used>32768) throw new IOException("Source metadata is too large.");
-      using(var reader=new StreamReader(new MemoryStream(bytes,0,used),Encoding.UTF8,true)) {
+      using(var decoded=new StreamReader(new MemoryStream(bytes,0,used),Encoding.UTF8,true)) {
+        // Chrome/Windows can terminate the entire Zone.Identifier stream with one NUL.
+        string metadata=decoded.ReadToEnd();
+        if(metadata.EndsWith("\0",StringComparison.Ordinal)) metadata=metadata.Substring(0,metadata.Length-1);
+        using(var reader=new StringReader(metadata)) {
         bool inZone=false;
         string line;
         while((line=reader.ReadLine())!=null) {
@@ -150,6 +169,7 @@ internal static class Program {
         }
       }
     }
+    }
     return urls;
   }
 }
@@ -158,7 +178,7 @@ internal sealed class Window : Form {
   internal readonly TextBox Page=new TextBox(), Download=new TextBox();
   internal readonly Label Status=new Label(), PathLabel=new Label();
   public Window(){
-    Text="WhereFrom 0.2.2 | Find a file's source";
+    Text="WhereFrom 0.2.3 | Find a file's source";
     ClientSize=new Size(640,310); MinimumSize=new Size(500,350);
     StartPosition=FormStartPosition.CenterScreen;
     Font=new Font("Segoe UI",10f);
