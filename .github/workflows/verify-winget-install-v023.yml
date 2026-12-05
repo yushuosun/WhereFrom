@@ -16,7 +16,7 @@ jobs:
           $folder = Join-Path $env:RUNNER_TEMP 'wherefrom-manifests'
           New-Item -ItemType Directory -Path $folder | Out-Null
           @'
-          # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
           
           PackageIdentifier: YushuoSun.WhereFrom
           PackageVersion: 0.2.3
@@ -30,10 +30,10 @@ jobs:
             InstallerUrl: https://github.com/yushuosun/WhereFrom/releases/download/v0.2.3/WhereFrom-v0.2.3-Windows-portable.zip
             InstallerSha256: D689FC6721A9494AC61B30AC7BA3FEB1168661353CC078F6CE6057DE56D0F462
           ManifestType: installer
-          ManifestVersion: 1.28.0
+          ManifestVersion: 1.10.0
           '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.installer.yaml')
           @'
-          # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
           
           PackageIdentifier: YushuoSun.WhereFrom
           PackageVersion: 0.2.3
@@ -52,16 +52,16 @@ jobs:
           - portable
           ReleaseNotesUrl: https://github.com/yushuosun/WhereFrom/releases/tag/v0.2.3
           ManifestType: defaultLocale
-          ManifestVersion: 1.28.0
+          ManifestVersion: 1.10.0
           '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.locale.en-US.yaml')
           @'
-          # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
           
           PackageIdentifier: YushuoSun.WhereFrom
           PackageVersion: 0.2.3
           DefaultLocale: en-US
           ManifestType: version
-          ManifestVersion: 1.28.0
+          ManifestVersion: 1.10.0
           '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.yaml')
           $url = 'https://github.com/yushuosun/WhereFrom/releases/download/v0.2.3/WhereFrom-v0.2.3-Windows-portable.zip'
           $zip = Join-Path $env:RUNNER_TEMP 'wherefrom.zip'
