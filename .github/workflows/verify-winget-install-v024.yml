@@ -1,0 +1,153 @@
+name: Verify WhereFrom v0.2.4 via WinGet
+on:
+  push:
+    branches: [verify/winget-install-v024]
+    paths: [.github/workflows/verify-winget-install-v024.yml]
+permissions: {}
+concurrency:
+  group: verify-wherefrom-v024
+  cancel-in-progress: false
+jobs:
+  exact-install:
+    if: ${{ github.repository == 'yushuosun/WhereFrom' && github.ref == 'refs/heads/verify/winget-install-v024' && github.event_name == 'push' }}
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Verify published archive and install in an isolated hosted runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -cne 'yushuosun/WhereFrom' -or $env:GITHUB_REF -cne 'refs/heads/verify/winget-install-v024' -or $env:GITHUB_ACTIONS -cne 'true') { throw 'This test is restricted to a disposable GitHub-hosted Windows runner for the selected repository and branch.' }
+          $tag='v0.2.4'
+          $assetName='WhereFrom-v0.2.4-Windows-portable.zip'
+          $assetUrl="https://github.com/yushuosun/WhereFrom/releases/download/$tag/$assetName"
+          $releaseUrl="https://github.com/yushuosun/WhereFrom/releases/tag/$tag"
+          $r=Invoke-RestMethod -Uri "https://api.github.com/repos/yushuosun/WhereFrom/releases/tags/$tag" -TimeoutSec 25 -Headers @{Accept='application/vnd.github+json'}
+          if($r.tag_name -cne $tag -or $r.draft -or $r.html_url -cne $releaseUrl){throw 'Expected public release tag not found.'}
+          $matches=@($r.assets | Where-Object name -CEQ $assetName)
+          if($matches.Count -ne 1){throw 'Expected exactly one release ZIP asset.'}
+          $asset=$matches[0]
+          $digest=[string]$asset.digest
+          if($asset.browser_download_url -cne $assetUrl -or $asset.state -cne 'uploaded' -or $digest -notmatch '^sha256:[a-fA-F0-9]{64}$' -or $asset.size -lt 1 -or $asset.size -gt 5242880){throw 'Public asset URL, upload state, size or SHA-256 digest failed the release gate.'}
+          $root=Join-Path $env:RUNNER_TEMP ('wherefrom-verify-'+[guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root|Out-Null
+          $zip=Join-Path $root $assetName
+          Invoke-WebRequest -Uri $assetUrl -TimeoutSec 40 -OutFile $zip
+          $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if($sha -ine $digest.Substring(7) -or (Get-Item -LiteralPath $zip).Length -ne $asset.size){throw 'Retrieved ZIP does not match the published release digest or size.'}
+          Write-Output "Verified public asset: $assetUrl (SHA-256 $sha)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive=[IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entries=@($archive.Entries | Where-Object FullName -CEQ 'WhereFrom.exe')
+            if($entries.Count -ne 1){throw 'Expected exactly one root-level WhereFrom.exe in the release ZIP.'}
+            $stream=$entries[0].Open()
+            try { $exeSha=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }
+          } finally { $archive.Dispose() }
+          $m128=Join-Path $root 'manifest-1.28'
+          New-Item -ItemType Directory -Path $m128|Out-Null
+          @"
+          # yaml-language-server: $([char]36)schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.4
+          InstallerType: zip
+          NestedInstallerType: portable
+          NestedInstallerFiles:
+          - RelativeFilePath: WhereFrom.exe
+            PortableCommandAlias: wherefrom
+          Installers:
+          - Architecture: neutral
+            InstallerUrl: $assetUrl
+            InstallerSha256: $sha
+          ManifestType: installer
+          ManifestVersion: 1.28.0
+          "@ | Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $m128 'YushuoSun.WhereFrom.installer.yaml')
+          @"
+          # yaml-language-server: $([char]36)schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.4
+          PackageLocale: en-US
+          Publisher: Yushuo Sun
+          PublisherUrl: https://github.com/yushuosun
+          PackageName: WhereFrom
+          PackageUrl: https://github.com/yushuosun/WhereFrom
+          License: Proprietary
+          ShortDescription: Find a downloaded file's original URL and referring page on Windows.
+          Description: WhereFrom displays the source URLs recorded in a file's NTFS Zone.Identifier stream. It works locally and reports missing metadata rather than guessing.
+          Moniker: wherefrom
+          Tags:
+          - downloads
+          - ntfs
+          - portable
+          ReleaseNotesUrl: $releaseUrl
+          ManifestType: defaultLocale
+          ManifestVersion: 1.28.0
+          "@ | Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $m128 'YushuoSun.WhereFrom.locale.en-US.yaml')
+          @"
+          # yaml-language-server: $([char]36)schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
+
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.4
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.28.0
+          "@ | Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $m128 'YushuoSun.WhereFrom.yaml')
+          $cmd=Get-Command winget.exe -ErrorAction SilentlyContinue
+          if ($cmd) { $winget=$cmd.Source } else {
+            $app=Get-AppxPackage Microsoft.DesktopAppInstaller
+            if(-not $app){throw 'WinGet is not available on this disposable runner.'}
+            $winget=Join-Path $app.InstallLocation 'winget.exe'
+          }
+          $versionOutput=(& $winget --version | Out-String).Trim()
+          $vm=[regex]::Match($versionOutput,'^v?(\d+\.\d+\.\d+)(?:[.-][a-zA-Z0-9.-]+)?$')
+          if($LASTEXITCODE -ne 0 -or -not $vm.Success){throw 'Could not read WinGet version.'}
+          $version=[version]$vm.Groups[1].Value
+          $validate128=$false
+          function Invoke-WinGet([string[]]$argList){
+            & $winget @argList
+            if($LASTEXITCODE -ne 0){throw "WinGet $($argList[0]) failed with exit $LASTEXITCODE."}
+          }
+          if($version -ge [version]'1.28.0'){
+            $installManifest=$m128
+            $installSchema='1.28.0'
+            Invoke-WinGet @('validate','--manifest',$m128)
+            $validate128=$true
+          } else {
+            if($version -lt [version]'1.10.0'){throw "WinGet $version is too old for the compatibility manifest."}
+            $installManifest=Join-Path $root 'manifest-1.10'
+            New-Item -ItemType Directory -Path $installManifest|Out-Null
+            foreach($f in Get-ChildItem -LiteralPath $m128 -File){
+              $original=Get-Content -Raw -LiteralPath $f.FullName
+              $compat=$original.Replace('1.28.0.schema.json','1.10.0.schema.json').Replace('ManifestVersion: 1.28.0','ManifestVersion: 1.10.0')
+              $reverse=$compat.Replace('1.10.0.schema.json','1.28.0.schema.json').Replace('ManifestVersion: 1.10.0','ManifestVersion: 1.28.0')
+              if($compat -notmatch '(?m)^ManifestVersion: 1\.10\.0\r?$' -or $compat -notmatch '1\.10\.0\.schema\.json' -or $reverse -cne $original){throw 'Compatibility manifest changed more than the schema header and ManifestVersion.'}
+              [IO.File]::WriteAllText((Join-Path $installManifest $f.Name), $compat)
+            }
+            $installSchema='1.10.0'
+            Invoke-WinGet @('validate','--manifest',$installManifest)
+            Write-Output 'Hosted client lacks 1.28 support; only headers and ManifestVersion were changed for installation. 1.28 validation requires a separate modern-client receipt.'
+          }
+          $aliasPath=Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\wherefrom.exe'
+          if(Test-Path -LiteralPath $aliasPath){throw 'Host alias already exists; cannot establish a clean installation.'}
+          Invoke-WinGet @('settings','--enable','LocalManifestFiles')
+          Invoke-WinGet @('install','--manifest',$installManifest,'--disable-interactivity','--silent')
+          $link=Get-Item -LiteralPath $aliasPath -Force -ErrorAction Stop
+          if($link.LinkType -ne 'SymbolicLink'){throw 'WinGet did not register the expected executable alias symlink.'}
+          $target=$link.ResolveLinkTarget($true)
+          if($null -eq $target -or -not $target.Exists -or $target.Name -cne 'WhereFrom.exe'){throw 'Registered alias does not resolve to an installed WhereFrom.exe.'}
+          $packagesRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'))+[IO.Path]::DirectorySeparatorChar
+          if(-not $target.FullName.StartsWith($packagesRoot,[StringComparison]::OrdinalIgnoreCase)){throw 'Alias target is not in the WinGet package store.'}
+          $installedHash=(Get-FileHash -LiteralPath $target.FullName -Algorithm SHA256).Hash
+          $exeVersion=$target.VersionInfo.FileVersion
+          if($installedHash -ine $exeSha -or $exeVersion -cne '0.2.4.0'){throw 'Installed EXE hash or file version differs from the expected archive EXE/version.'}
+          $self=Join-Path $root 'installed-self-test.txt'
+          $p=Start-Process -FilePath $aliasPath -ArgumentList @('--self-test',('"{0}"' -f $self)) -WindowStyle Hidden -PassThru
+          if(-not $p.WaitForExit(60000)){ $p.Kill(); throw 'Installed alias self-test timed out.' }
+          if($p.ExitCode -ne 0 -or -not (Select-String -LiteralPath $self -Pattern '^PASS 20/20 \|' -Quiet)){throw 'Installed alias did not complete 20/20 self-tests.'}
+          $receipt=[ordered]@{ result='PASS'; release=$releaseUrl; asset=$assetUrl; zip_sha256=$sha; installed_exe_sha256=$installedHash; installed_exe_version=$exeVersion; winGet_version=$versionOutput; install_manifest_version=$installSchema; validated_exact_1_28_on_this_runner=$validate128; alias='wherefrom.exe'; installed_self_tests='20/20'; runner=$env:RUNNER_ENVIRONMENT; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT; store_agreements_accepted=$false }
+          $receipt | ConvertTo-Json -Compress | Write-Output
+          "### WhereFrom v0.2.4 install: PASS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          ($receipt.GetEnumerator() | ForEach-Object { '- **{0}**: {1}' -f $_.Key,$_.Value }) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
