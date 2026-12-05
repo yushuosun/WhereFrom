@@ -1,0 +1,91 @@
+name: Verify WhereFrom 0.2.3 via WinGet
+on:
+  push:
+    branches: [verify/winget-install-v023]
+    paths: [.github/workflows/verify-winget-install-v023.yml]
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - name: Verify released package, install, list, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'wherefrom-manifests'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          @'
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+          
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.3
+          InstallerType: zip
+          NestedInstallerType: portable
+          NestedInstallerFiles:
+          - RelativeFilePath: WhereFrom.exe
+            PortableCommandAlias: wherefrom
+          Installers:
+          - Architecture: neutral
+            InstallerUrl: https://github.com/yushuosun/WhereFrom/releases/download/v0.2.3/WhereFrom-v0.2.3-Windows-portable.zip
+            InstallerSha256: D689FC6721A9494AC61B30AC7BA3FEB1168661353CC078F6CE6057DE56D0F462
+          ManifestType: installer
+          ManifestVersion: 1.28.0
+          '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.installer.yaml')
+          @'
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+          
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.3
+          PackageLocale: en-US
+          Publisher: Yushuo Sun
+          PublisherUrl: https://github.com/yushuosun
+          PackageName: WhereFrom
+          PackageUrl: https://github.com/yushuosun/WhereFrom
+          License: Proprietary
+          ShortDescription: Find a downloaded file's original URL and referring page on Windows.
+          Description: WhereFrom displays the source URLs recorded in a file's NTFS Zone.Identifier stream. It works locally and reports missing metadata rather than guessing.
+          Moniker: wherefrom
+          Tags:
+          - downloads
+          - ntfs
+          - portable
+          ReleaseNotesUrl: https://github.com/yushuosun/WhereFrom/releases/tag/v0.2.3
+          ManifestType: defaultLocale
+          ManifestVersion: 1.28.0
+          '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.locale.en-US.yaml')
+          @'
+          # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
+          
+          PackageIdentifier: YushuoSun.WhereFrom
+          PackageVersion: 0.2.3
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.28.0
+          '@ | Set-Content -Encoding utf8 -LiteralPath (Join-Path $folder 'YushuoSun.WhereFrom.yaml')
+          $url = 'https://github.com/yushuosun/WhereFrom/releases/download/v0.2.3/WhereFrom-v0.2.3-Windows-portable.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'wherefrom.zip'
+          Invoke-WebRequest $url -TimeoutSec 40 -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
+          if ($hash -ne 'D689FC6721A9494AC61B30AC7BA3FEB1168661353CC078F6CE6057DE56D0F462') { throw "Release hash mismatch: $hash" }
+          Write-Output "Released ZIP SHA-256 verified: $hash"
+          $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue
+          if ($cmd) { $winget = $cmd.Source } else {
+            $app = Get-AppxPackage Microsoft.DesktopAppInstaller
+            if (-not $app) { throw 'Windows App Installer is unavailable on this disposable runner' }
+            $winget = Join-Path $app.InstallLocation 'winget.exe'
+          }
+          function WinGetStep([string[]]$arguments) {
+            & $winget @arguments
+            if ($LASTEXITCODE -ne 0) { throw "WinGet $($arguments[0]) exited $LASTEXITCODE" }
+          }
+          WinGetStep @('--version')
+          WinGetStep @('validate','--manifest',$folder)
+          WinGetStep @('settings','--enable','LocalManifestFiles')
+          WinGetStep @('install','--manifest',$folder,'--disable-interactivity','--silent')
+          try {
+            WinGetStep @('list','--id','YushuoSun.WhereFrom','--exact','--disable-interactivity')
+          } finally {
+            WinGetStep @('uninstall','--id','YushuoSun.WhereFrom','--exact','--disable-interactivity')
+          }
+          Write-Output 'PASS: public release verified; WinGet local manifest validation, install, list, uninstall passed.'
