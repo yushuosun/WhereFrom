@@ -1,4 +1,12 @@
-# WhereFrom 0.2.2 | Windows portable prototype
+# WhereFrom — find a downloaded file’s source URL on Windows
+
+**Where did this file come from?** WhereFrom is a portable Windows app that shows the original download URL and referring page separately, when those fields are still saved on the selected file. It reads NTFS `Zone.Identifier` metadata (`HostUrl` and `ReferrerUrl`); it does not search browser history or guess a missing URL.
+
+**想知道 Windows 上这个 PDF、图片或压缩包是从哪下载的？** WhereFrom 能查看文件上仍保留的实际下载地址和来源网页。文件改名后，只要原始来源记录还在，也可以尝试读取。没有记录就明确显示读不到。
+
+[Download the Windows portable preview](https://github.com/yushuosun/WhereFrom/releases/tag/v0.2.2) · [Browse the source](https://github.com/yushuosun/WhereFrom)
+
+## How to check a file
 
 Unzip to a normal Windows folder and double-click WhereFrom.exe. Choose a downloaded
 file, or drag it directly onto WhereFrom.exe in Explorer to launch and inspect it in one step.
@@ -20,3 +28,9 @@ If a browser or transfer never preserved the metadata, there is no source to rec
 A rename on the same NTFS volume passed the local fixture; copying through an archive
 or moving to a file system without alternate streams may lose the information.
 Actual Chrome/Edge download coverage has not been verified in this release.
+
+## FAQ
+
+- **Can it recover the URL if I renamed the download?** A same-volume NTFS rename passed our local fixture. The app reads metadata from the file itself, so the original filename is not required. The metadata must still be present.
+- **Can it find the source if there is no `HostUrl` or `ReferrerUrl`?** No. WhereFrom is a viewer, not a recovery tool. A copy, archive extraction, browser setting, or different filesystem may leave no URL to read.
+- **Does it upload my file, read browser history, or open the URL?** No. It reads the selected file’s metadata locally. Links may contain private information, so check them before sharing.
