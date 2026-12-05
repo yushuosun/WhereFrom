@@ -199,7 +199,7 @@ internal sealed class Window : Form {
     Status.Text="Reads only the selected file's Windows metadata. Nothing is sent.";
     Status.Dock=DockStyle.Fill; layout.Controls.Add(Status,0,7); layout.SetColumnSpan(Status,2);
     DragEnter += delegate(object sender,DragEventArgs e) { if(e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect=DragDropEffects.Copy; };
-    DragDrop += delegate(object sender,DragEventArgs e) { var files=e.Data.GetData(DataFormats.FileDrop) as string[]; if(files!=null && files.Length==1) LoadFile(files[0]); else Status.Text="Drop one file at a time."; };
+    DragDrop += delegate(object sender,DragEventArgs e) { var files=e.Data.GetData(DataFormats.FileDrop) as string[]; if(files!=null && files.Length==1) LoadFile(files[0]); else { ResetSelection(); Status.Text="Drop one file at a time."; } };
   }
   void AddRow(TableLayoutPanel layout,int row,string label,TextBox box) {
     layout.Controls.Add(new Label { Text=label, AutoSize=true, Margin=new Padding(3,10,3,3) },0,row);
@@ -213,8 +213,11 @@ internal sealed class Window : Form {
     if(args.Length==1) LoadFile(args[0]);
     else if(args.Length>1) Status.Text="Open one file at a time.";
   }
-  internal void LoadFile(string file){
+  void ResetSelection() {
     Page.Text=""; Download.Text=""; PathLabel.Text="Choose a file to inspect.";
+  }
+  internal void LoadFile(string file){
+    ResetSelection();
     try{
       PathLabel.Text=Path.GetFileName(file);
       var urls=Program.ReadSource(file); string url;
