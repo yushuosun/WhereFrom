@@ -1,4 +1,4 @@
-# WhereFrom 0.2 | Windows portable prototype
+# WhereFrom 0.2.1 | Windows portable prototype
 
 Unzip to a normal Windows folder and double-click WhereFrom.exe. Choose a downloaded
 file, or drag one file onto the window. If Windows has recorded the source, the app

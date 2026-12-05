@@ -8,6 +8,10 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
+[assembly: System.Reflection.AssemblyVersion("0.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.2.1")]
+
 internal static class Program {
   [STAThread] static int Main(string[] args) {
     Application.EnableVisualStyles();
@@ -28,6 +32,7 @@ internal static class Program {
       handle.Dispose();
       if(err==2 || err==3) throw new FileNotFoundException();
       if(err==5) throw new UnauthorizedAccessException();
+      if(err==1 || err==50) throw new NotSupportedException();
       throw new IOException("Windows error "+err+".");
     }
     return new FileStream(handle,write?FileAccess.Write:FileAccess.Read);
@@ -64,7 +69,11 @@ internal static class Program {
         Check(Convert.ToBase64String(before)==Convert.ToBase64String(FixtureBytes(renamed)), "App reads metadata without changing bytes", lines);
         string none = Path.Combine(dir,"no-metadata.pdf"); File.WriteAllText(none,"fixture");
         w.LoadFile(none);
-        Check(w.Page.Text=="" && w.Download.Text=="" && w.Status.Text.Contains("No source metadata"), "Missing metadata clearly reported without guessing", lines);
+        Check(w.Page.Text=="" && w.Download.Text=="" && w.Status.Text.Contains("No source metadata on this NTFS file"), "Real NTFS file without a stream reports missing source without guessing", lines);
+        Check(Program.MissingSourceStatus("NTFS",false).Contains("NTFS file"), "NTFS without a source stream says it is missing, not unsupported", lines);
+        Check(Program.MissingSourceStatus("exFAT",false).Contains("cannot preserve"), "exFAT missing-stream message guides the user to the original download", lines);
+        Check(!Program.MissingSourceStatus("ReFS",false).Contains("cannot preserve"), "Other drive formats are not assumed to lack streams", lines);
+        Check(Program.MissingSourceStatus("exFAT",true).Contains("does not support reading"), "Explicit stream-not-supported errors show a separate diagnostic", lines);
         FixtureAds(none,"[ZoneTransfer]\nZoneId=3\nReferrerUrl=file:///secret.txt\nHostUrl=https://user:secret@example.com/\n");
         w.LoadFile(none);
         Check(w.Page.Text=="" && w.Download.Text=="", "Local-file and embedded credential URLs rejected", lines);
@@ -75,7 +84,7 @@ internal static class Program {
         w.LoadFile(none);
         Check(w.Page.Text=="" && w.Download.Text=="" && w.Status.Text.Contains("too large"), "Oversized input is bounded and reported", lines);
       }
-      lines.Insert(0, "PASS 7/7 | Windows "+Environment.OSVersion.Version+" | .NET "+Environment.Version+" | "+DateTime.UtcNow.ToString("o"));
+      lines.Insert(0, ("PASS "+lines.Count+"/"+lines.Count+" | Windows ")+Environment.OSVersion.Version+" | .NET "+Environment.Version+" | "+DateTime.UtcNow.ToString("o"));
       return string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine + "Scope: synthetic NTFS streams and real WinForms window/controls; no browser-origin claim.";
     } finally {
       foreach(string f in Directory.GetFiles(dir)) File.Delete(f);
@@ -84,6 +93,22 @@ internal static class Program {
   }
   static void Check(bool ok,string message,List<string> lines) {
     if(!ok) throw new Exception(message); lines.Add("PASS: "+message);
+  }
+  internal static string LocalDriveFormat(string file) {
+    try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(file))).DriveFormat; }
+    catch(ArgumentException) { return null; }
+    catch(IOException) { return null; }
+    catch(UnauthorizedAccessException) { return null; }
+  }
+  internal static string MissingSourceStatus(string format, bool streamsUnsupported) {
+    if(streamsUnsupported) return "Windows does not support reading source metadata at this location.";
+    if(String.Equals(format,"NTFS",StringComparison.OrdinalIgnoreCase))
+      return "No source metadata on this NTFS file. Check the original download if this is a copy.";
+    if(String.Equals(format,"FAT",StringComparison.OrdinalIgnoreCase) ||
+       String.Equals(format,"FAT32",StringComparison.OrdinalIgnoreCase) ||
+       String.Equals(format,"exFAT",StringComparison.OrdinalIgnoreCase))
+      return "No source metadata. This drive format cannot preserve it; check the original download.";
+    return "No source metadata on this file. This does not identify where it came from.";
   }
   internal static Dictionary<string,string> ReadSource(string file) {
     if(String.IsNullOrWhiteSpace(file) || !Regex.IsMatch(file,@"^[A-Za-z]:[\\/]"))
@@ -121,7 +146,7 @@ internal sealed class Window : Form {
   internal readonly TextBox Page=new TextBox(), Download=new TextBox();
   internal readonly Label Status=new Label(), PathLabel=new Label();
   public Window(){
-    Text="WhereFrom | Find a file's source";
+    Text="WhereFrom 0.2.1 | Find a file's source";
     ClientSize=new Size(640,310); MinimumSize=new Size(500,350);
     StartPosition=FormStartPosition.CenterScreen;
     Font=new Font("Segoe UI",10f);
@@ -159,7 +184,8 @@ internal sealed class Window : Form {
       if(urls.TryGetValue("ReferrerUrl",out url)) Page.Text=url;
       if(urls.TryGetValue("HostUrl",out url)) Download.Text=url;
       Status.Text=urls.Count>0?"Source metadata found. No browser history was read.":"No source metadata URL was recorded.";
-    } catch(FileNotFoundException) { Status.Text=File.Exists(file)?"No source metadata on this file.":"The selected file is not available."; }
+    } catch(FileNotFoundException) { Status.Text=File.Exists(file)?Program.MissingSourceStatus(Program.LocalDriveFormat(file),false):"The selected file is not available."; }
+      catch(NotSupportedException) { Status.Text=Program.MissingSourceStatus(Program.LocalDriveFormat(file),true); }
       catch(UnauthorizedAccessException) { Status.Text="Windows denied access to the selected file."; }
       catch(IOException ex) { Status.Text="Cannot read source metadata: "+ex.Message; }
       catch(ArgumentException) { Status.Text="Choose a valid local file."; }
