@@ -1,0 +1,9 @@
+﻿PASS 7/7 | Windows 6.2.9200.0 | .NET 4.0.30319.42000 | 2026-12-05T10:37:51.1000940Z
+PASS: GUI controls display two distinct URLs
+PASS: After same-volume rename the GUI still shows both URLs
+PASS: App reads metadata without changing bytes
+PASS: Missing metadata clearly reported without guessing
+PASS: Local-file and embedded credential URLs rejected
+PASS: Direct-download-only metadata is not mislabeled as a source page
+PASS: Oversized input is bounded and reported
+Scope: synthetic NTFS streams and real WinForms window/controls; no browser-origin claim.
