@@ -1,9 +1,17 @@
-﻿PASS 7/7 | Windows 6.2.9200.0 | .NET 4.0.30319.42000 | 2026-12-05T10:37:51.1000940Z
+﻿PASS 15/15 | Windows 6.2.9200.0 | .NET 4.0.30319.42000 | 2026-12-05T13:48:14.7579604Z
+PASS: Launch path containing spaces and brackets is loaded
 PASS: GUI controls display two distinct URLs
 PASS: After same-volume rename the GUI still shows both URLs
 PASS: App reads metadata without changing bytes
-PASS: Missing metadata clearly reported without guessing
+PASS: Real NTFS file without a stream reports missing source without guessing
+PASS: NTFS without a source stream says it is missing, not unsupported
+PASS: exFAT missing-stream message guides the user to the original download
+PASS: Other drive formats are not assumed to lack streams
+PASS: Explicit stream-not-supported errors show a separate diagnostic
 PASS: Local-file and embedded credential URLs rejected
 PASS: Direct-download-only metadata is not mislabeled as a source page
 PASS: Oversized input is bounded and reported
+PASS: Launching without a file keeps the normal picker
+PASS: Multiple launch arguments do not read any file
+PASS: Malformed launch path is handled without crashing
 Scope: synthetic NTFS streams and real WinForms window/controls; no browser-origin claim.

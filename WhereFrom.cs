@@ -8,9 +8,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.2.1")]
+[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.2.2")]
 
 internal static class Program {
   [STAThread] static int Main(string[] args) {
@@ -20,7 +20,10 @@ internal static class Program {
       try { File.WriteAllText(args[1], Test(), Encoding.UTF8); return 0; }
       catch(Exception ex) { File.WriteAllText(args[1], "FAIL: "+ex, Encoding.UTF8); return 1; }
     }
-    Application.Run(new Window());
+    using(var w = new Window()) {
+      w.Shown += delegate { w.LoadFromLaunchArguments(args); };
+      Application.Run(w);
+    }
     return 0;
   }
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
@@ -61,7 +64,8 @@ internal static class Program {
       using(var w = new Window()) {
         w.CreateControl();
         if(w.Handle == IntPtr.Zero) throw new Exception("Window handle not created");
-        w.LoadFile(file);
+        w.LoadFromLaunchArguments(new string[]{file});
+        Check(w.PathLabel.Text==Path.GetFileName(file), "Launch path containing spaces and brackets is loaded", lines);
         Check(w.Page.Text==source && w.Download.Text==host, "GUI controls display two distinct URLs", lines);
         var renamed=Path.Combine(dir,"renamed report.pdf"); File.Move(file,renamed);
         w.LoadFile(renamed);
@@ -83,6 +87,14 @@ internal static class Program {
         FixtureAds(none,"[ZoneTransfer]\nZoneId=3\nReferrerUrl="+new String('x',33000));
         w.LoadFile(none);
         Check(w.Page.Text=="" && w.Download.Text=="" && w.Status.Text.Contains("too large"), "Oversized input is bounded and reported", lines);
+      }
+      using(var empty = new Window()) {
+        empty.LoadFromLaunchArguments(new string[0]);
+        Check(empty.Page.Text=="" && empty.PathLabel.Text.Contains("drag one file"), "Launching without a file keeps the normal picker", lines);
+        empty.LoadFromLaunchArguments(new string[]{file,file});
+        Check(empty.Page.Text=="" && empty.Status.Text=="Open one file at a time.", "Multiple launch arguments do not read any file", lines);
+        empty.LoadFromLaunchArguments(new string[]{"invalid"+(char)0+"path"});
+        Check(empty.Page.Text=="" && empty.Status.Text=="Choose a valid local file.", "Malformed launch path is handled without crashing", lines);
       }
       lines.Insert(0, ("PASS "+lines.Count+"/"+lines.Count+" | Windows ")+Environment.OSVersion.Version+" | .NET "+Environment.Version+" | "+DateTime.UtcNow.ToString("o"));
       return string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine + "Scope: synthetic NTFS streams and real WinForms window/controls; no browser-origin claim.";
@@ -146,7 +158,7 @@ internal sealed class Window : Form {
   internal readonly TextBox Page=new TextBox(), Download=new TextBox();
   internal readonly Label Status=new Label(), PathLabel=new Label();
   public Window(){
-    Text="WhereFrom 0.2.1 | Find a file's source";
+    Text="WhereFrom 0.2.2 | Find a file's source";
     ClientSize=new Size(640,310); MinimumSize=new Size(500,350);
     StartPosition=FormStartPosition.CenterScreen;
     Font=new Font("Segoe UI",10f);
@@ -177,9 +189,14 @@ internal sealed class Window : Form {
     copy.Click += delegate { try { Clipboard.SetText(box.Text); Status.Text="Copied. URLs may contain private tokens; share carefully."; } catch(Exception) { Status.Text="The clipboard is busy. Try again."; } };
     layout.Controls.Add(copy,1,row+1);
   }
+  internal void LoadFromLaunchArguments(string[] args) {
+    if(args.Length==1) LoadFile(args[0]);
+    else if(args.Length>1) Status.Text="Open one file at a time.";
+  }
   internal void LoadFile(string file){
-    PathLabel.Text=Path.GetFileName(file); Page.Text=""; Download.Text="";
+    Page.Text=""; Download.Text=""; PathLabel.Text="Choose a file to inspect.";
     try{
+      PathLabel.Text=Path.GetFileName(file);
       var urls=Program.ReadSource(file); string url;
       if(urls.TryGetValue("ReferrerUrl",out url)) Page.Text=url;
       if(urls.TryGetValue("HostUrl",out url)) Download.Text=url;

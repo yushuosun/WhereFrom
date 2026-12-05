@@ -1,7 +1,9 @@
-# WhereFrom 0.2.1 | Windows portable prototype
+# WhereFrom 0.2.2 | Windows portable prototype
 
 Unzip to a normal Windows folder and double-click WhereFrom.exe. Choose a downloaded
-file, or drag one file onto the window. If Windows has recorded the source, the app
+file, or drag it directly onto WhereFrom.exe in Explorer to launch and inspect it in one step.
+You can also pass one quoted absolute file path to WhereFrom.exe from a terminal.
+If Windows has recorded the source, the app
 shows the source page and the direct download URL separately. The Copy buttons are
 optional; the app does not open any URLs.
 
