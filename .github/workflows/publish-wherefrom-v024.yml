@@ -1,0 +1,130 @@
+name: Publish WhereFrom v0.2.4 portable prerelease
+on:
+  push:
+    branches: ['release/wherefrom-v024']
+
+permissions: {}
+concurrency:
+  group: wherefrom-release-v024
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'yushuosun/WhereFrom' && github.ref == 'refs/heads/release/wherefrom-v024'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compile and test the pinned source
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Framework compiler missing' }
+          $staging = Join-Path $env:RUNNER_TEMP 'WhereFrom-v024-pack'
+          New-Item -ItemType Directory -Path $staging -ErrorAction Stop | Out-Null
+          $binary = Join-Path $staging 'WhereFrom.exe'
+          # Extract the exact Git bytes (independent of Windows checkout line-ending conversion).
+          $inputs = Join-Path $env:RUNNER_TEMP 'WhereFrom-v024-pinned-inputs.zip'
+          git -c core.autocrlf=false archive --format=zip "--output=$inputs" $env:GITHUB_SHA -- WhereFrom.cs tests/test-wherefrom-drop.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to extract pinned inputs' }
+          $sourceRoot = Join-Path $env:RUNNER_TEMP 'WhereFrom-v024-pinned-inputs'
+          Expand-Archive -LiteralPath $inputs -DestinationPath $sourceRoot
+          $src = Join-Path $sourceRoot 'WhereFrom.cs'
+          $test = Join-Path $sourceRoot 'tests\test-wherefrom-drop.ps1'
+          $sourceBlob = git hash-object --no-filters -- $src
+          if ($LASTEXITCODE -ne 0 -or $sourceBlob -cne '9f96eea39a950dfc716f95c4d060996053e635be') { throw 'Unexpected pinned source blob' }
+          $testBlob = git hash-object --no-filters -- $test
+          if ($LASTEXITCODE -ne 0 -or $testBlob -cne '2caea573254bae3b461b6ba414c6ee4b947edac1') { throw 'Unexpected pinned regression test blob' }
+          & $compiler /nologo /target:winexe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$binary" $src
+          if ($LASTEXITCODE -ne 0) { throw 'WhereFrom compilation failed' }
+          $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
+          if ($version.FileVersion -ne '0.2.4.0' -or $version.ProductVersion -ne '0.2.4' -or
+              [Reflection.AssemblyName]::GetAssemblyName($binary).Version.ToString() -ne '0.2.4.0') { throw 'Version mismatch' }
+          $self = Join-Path $staging 'TEST-RECEIPT.txt'
+          $process = Start-Process -FilePath $binary -ArgumentList @('--self-test', ('"{0}"' -f $self)) -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0 -or -not (Select-String -LiteralPath $self -Pattern '^PASS 20/20 \|' -Quiet)) { throw 'Self-test failed' }
+          $regression = Join-Path $env:RUNNER_TEMP 'WhereFrom-v024-regression.json'
+          & powershell.exe -NoLogo -NoProfile -STA -File $test -Executable $binary -Receipt $regression
+          if ($LASTEXITCODE -ne 0) { throw 'STA WinForms regression failed' }
+          $observed = Get-Content -LiteralPath $regression -Raw | ConvertFrom-Json
+          if ($observed.passed -ne 9 -or $observed.total -ne 9 -or $observed.apartment -ne 'STA') { throw 'Unexpected regression result' }
+          "WINFORMS DROP REGRESSION: 9/9 (synthetic fixtures, real WinForms event)" |
+            Add-Content -LiteralPath $self -Encoding utf8
+          Copy-Item -LiteralPath $src -Destination (Join-Path $staging 'WhereFrom.cs')
+          Copy-Item -LiteralPath $test -Destination (Join-Path $staging 'test-wherefrom-drop.ps1')
+          @(
+            'WhereFrom v0.2.4 portable preview for Windows (.NET Framework 4.x).'
+            'Unzip, run WhereFrom.exe, then choose a downloaded file.'
+            'WhereFrom only displays locally recorded ReferrerUrl and HostUrl. Missing data cannot be recovered.'
+            'Unsigned preview; automated Windows checks are not a human trial or a WinGet install.'
+            "Source commit: $env:GITHUB_SHA"
+          ) | Set-Content -LiteralPath (Join-Path $staging 'README.txt') -Encoding utf8
+          $asset = 'WhereFrom-v0.2.4-Windows-portable.zip'
+          $files = 'WhereFrom.exe','WhereFrom.cs','README.txt','TEST-RECEIPT.txt','test-wherefrom-drop.ps1' |
+            ForEach-Object { Join-Path $staging $_ }
+          Compress-Archive -LiteralPath $files -DestinationPath $asset -CompressionLevel Optimal
+          $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$digest" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "Self-test 20/20; WinForms drop regression 9/9. $asset SHA-256: $digest" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tested-wherefrom-v024-package
+          path: WhereFrom-v0.2.4-Windows-portable.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.repository == 'yushuosun/WhereFrom' && github.ref == 'refs/heads/release/wherefrom-v024'
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tested-wherefrom-v024-package
+      - name: Create the exact prerelease, then verify the public bytes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.package.outputs.sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.2.4'
+          $repo = 'yushuosun/WhereFrom'
+          $asset = 'WhereFrom-v0.2.4-Windows-portable.zip'
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Unexpected source commit' }
+          if ($env:EXPECTED_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing build digest' }
+          $sha = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -cne $env:EXPECTED_SHA256) { throw 'Build digest mismatch' }
+          $branch = gh api "repos/$repo/git/ref/heads/release/wherefrom-v024" --jq '.object.sha'
+          if ($LASTEXITCODE -ne 0 -or $branch -cne $env:GITHUB_SHA) { throw 'Release branch moved; refusing a stale publish' }
+          # Only a clean missing tag is accepted; a present tag is never reused.
+          $PSNativeCommandUseErrorActionPreference = $false
+          git ls-remote --exit-code --tags "https://github.com/$repo.git" "refs/tags/$tag"
+          $refExit = $LASTEXITCODE
+          if ($refExit -ne 2) { throw "Exact tag not confirmed absent (exit $refExit); refusing to overwrite" }
+          $notes = "Fixes stale source links after rejected drops. Windows automated self-test: 20/20. WinForms regression: 9/9. Unsigned portable preview; not a WinGet listing. SHA-256: $sha."
+          gh release create $tag $asset --repo $repo --target $env:GITHUB_SHA --prerelease --latest=false --title 'WhereFrom v0.2.4 portable preview' --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed; inspect existing release before any rerun' }
+          $createdTag = gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha'
+          if ($LASTEXITCODE -ne 0 -or $createdTag -cne $env:GITHUB_SHA) { throw 'Published tag did not resolve to the built commit' }
+          $uri = "https://github.com/$repo/releases/download/$tag/$asset"
+          $copy = Join-Path $env:RUNNER_TEMP 'WhereFrom-v024-public-copy.zip'
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 3 -and -not $downloaded; $attempt++) {
+            try { Invoke-WebRequest -Uri $uri -OutFile $copy -TimeoutSec 30; $downloaded = $true }
+            catch { if ($attempt -eq 3) { throw }; Start-Sleep -Seconds 6 }
+          }
+          if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha) { throw 'Public download does not match the built SHA-256' }
+          "$uri SHA-256: $sha (public bytes verified)" >> $env:GITHUB_STEP_SUMMARY
