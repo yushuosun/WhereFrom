@@ -4,7 +4,7 @@
 
 **想知道 Windows 上这个 PDF、图片或压缩包是从哪下载的？** WhereFrom 能查看文件上仍保留的实际下载地址和来源网页。文件改名后，只要原始来源记录还在，也可以尝试读取。没有记录就明确显示读不到。
 
-[Download the Windows portable preview](https://github.com/yushuosun/WhereFrom/releases/tag/v0.2.2) · [Browse the source](https://github.com/yushuosun/WhereFrom)
+[Download the Windows portable preview](https://github.com/yushuosun/WhereFrom/releases/tag/v0.2.2) · [Browse the source](https://github.com/yushuosun/WhereFrom) · [Find a download’s source without installing anything](docs/find-downloaded-file-source-windows.md)
 
 ## How to check a file
 
