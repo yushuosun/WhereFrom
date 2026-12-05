@@ -1,0 +1,63 @@
+name: Build WhereFrom v0.2.3 portable ZIP
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: wherefrom-v023-portable
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'yushuosun/WhereFrom' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - name: Build pinned source and verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = '9e44223275b7e46a3d8de05f8bf0634aa8240e5b'
+          $pack = Join-Path $PWD 'pack'
+          New-Item -ItemType Directory -Path $pack | Out-Null
+          $code = Join-Path $pack 'WhereFrom.cs'
+          Invoke-WebRequest "https://raw.githubusercontent.com/yushuosun/WhereFrom/$src/WhereFrom.cs" -OutFile $code -TimeoutSec 30
+          $blob = git hash-object --no-filters -- $code
+          if ($LASTEXITCODE -ne 0 -or $blob -cne '88569dab18d8e42502713c3177f1d89787940c43') { throw 'Source blob mismatch' }
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) { throw 'Framework compiler is not available' }
+          $exe = Join-Path $pack 'WhereFrom.exe'
+          & $csc /nologo /target:winexe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$exe" $code
+          if ($LASTEXITCODE -ne 0 -or [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion -ne '0.2.3.0') { throw 'Build failed or version mismatch' }
+          $receipt = Join-Path $pack 'TEST-RECEIPT.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--self-test', ('"{0}"' -f $receipt)) -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Select-String -LiteralPath $receipt -Pattern '^PASS 20/20 \|' -Quiet)) { throw 'Windows smoke test failed' }
+          @(
+            'WhereFrom v0.2.3 portable preview for Windows (.NET Framework 4.x).'
+            'Unzip and open WhereFrom.exe, then choose a downloaded file.'
+            'WhereFrom only displays locally recorded ReferrerUrl and HostUrl. Missing data cannot be recovered.'
+            'Unsigned preview. Source and the synthetic Windows test receipt are included.'
+            "Source commit: $src"
+          ) | Set-Content -LiteralPath (Join-Path $pack 'README.txt') -Encoding utf8
+          $asset = 'WhereFrom-v0.2.3-Windows-portable.zip'
+          Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $pack -File).FullName -DestinationPath $asset -CompressionLevel Optimal
+          $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath $asset).Length
+          "Portable ZIP: $asset ($size bytes); SHA-256 $digest" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Attach ZIP to the existing v0.2.3 draft only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $asset = 'WhereFrom-v0.2.3-Windows-portable.zip'
+          $id = 470453577
+          $release = gh api "repos/yushuosun/WhereFrom/releases/$id" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.draft -or $release.tag_name -cne 'v0.2.3') { throw 'Release identity changed' }
+          if (@($release.assets | Where-Object name -CEQ $asset).Count) { throw 'Asset already exists; refusing overwrite' }
+          $upload = (($release.upload_url -split '\{')[0]) + "?name=$asset"
+          if ($upload -cne "https://uploads.github.com/repos/yushuosun/WhereFrom/releases/$id/assets?name=$asset") { throw 'Unexpected upload destination' }
+          $saved = gh api --method POST $upload -H 'Content-Type: application/zip' --input $asset | ConvertFrom-Json
+          $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0 -or $saved.name -cne $asset -or $saved.state -cne 'uploaded' -or $saved.size -ne (Get-Item -LiteralPath $asset).Length -or $saved.digest -cne "sha256:$digest") { throw 'Upload readback mismatch; inspect the existing draft without overwriting' }
+          "Attached release asset ID $($saved.id); SHA-256 $digest. Release is still a draft."
